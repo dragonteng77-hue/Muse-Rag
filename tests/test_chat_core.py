@@ -113,6 +113,29 @@ class TestGeminiAQKeys(unittest.TestCase):
         self.assertIsNone(llm.client)
         self.assertEqual(llm.api_key[:3], "AQ.")
 
+    def test_gemini_stream_chinese_not_mojibake(self):
+        # 亂碼回歸測試：Gemini SSE 回應不帶 charset 時，requests 預設用
+        # ISO-8859-1 解碼，UTF-8 中文會變亂碼（2026-12-15 部署截圖）。
+        # 修法是強制 r.encoding = "utf-8" 再讀行。
+        import json
+        from unittest.mock import patch
+        payload = json.dumps({"candidates": [{"content": {"parts": [{"text": "重點一：資料結構"}]}}]},
+                             ensure_ascii=False).encode("utf-8")
+
+        class FakeResp:
+            status_code = 200
+            encoding = "ISO-8859-1"  # 模擬 requests 無 charset 時的預設值
+
+            def iter_lines(self, decode_unicode=True):
+                # 像 requests 一樣，用當下的 self.encoding 解碼
+                yield "data: " + payload.decode(self.encoding)
+
+        llm = C.LLM("AQ.Ab8RN6L" + "a" * 44, provider="gemini")
+        with patch("requests.post", return_value=FakeResp()):
+            out = "".join(llm._stream_gemini("gemini-3.8-flash",
+                                             [{"role": "user", "content": "說重點"}], 1200, 0.4))
+        self.assertEqual(out, "重點一：資料結構")
+
 class TestModelFixes(unittest.TestCase):
     def test_gemini_3_flash_does_not_exist(self):
         # gemini-3-flash 在官方列表不存在（會 404），預設必須是實測可用的名字

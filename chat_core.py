@@ -495,6 +495,9 @@ class LLM:
             e = Exception(f"Gemini API error {r.status_code}: {detail}")
             e.status_code = r.status_code
             raise e
+        # Gemini SSE 回應的 Content-Type 通常不帶 charset，requests 會預設
+        # ISO-8859-1 解碼，UTF-8 中文就會變亂碼。強制用 UTF-8 解碼。
+        r.encoding = "utf-8"
         for line in r.iter_lines(decode_unicode=True):
             if not line or not line.startswith("data:"):
                 continue
